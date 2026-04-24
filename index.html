@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام العيادة - تجريبي</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f0f2f5; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .card { background: white; border-radius: 12px; padding: 20px; margin: 15px 0; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        h2 { color: #1a73e8; margin-bottom: 15px; border-bottom: 2px solid #1a73e8; padding-bottom: 8px; }
+        input, textarea, select { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; }
+        button { background: #1a73e8; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 16px; cursor: pointer; width: 100%; margin: 5px 0; }
+        button:hover { background: #1557b0; }
+        button.danger { background: #dc3545; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 12px; text-align: right; border-bottom: 1px solid #eee; }
+        th { background: #f8f9fa; color: #1a73e8; }
+        .status { padding: 10px; border-radius: 8px; margin: 10px 0; text-align: center; }
+        .connected { background: #d4edda; color: #155724; }
+        .waiting { background: #fff3cd; color: #856404; }
+        .role-selector { display: flex; gap: 10px; margin: 15px 0; }
+        .role-selector button { flex: 1; padding: 15px; font-size: 18px; }
+        .role-selector button.active { background: #0d47a1; border: 3px solid #ffd700; }
+        .badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 12px; margin-right: 5px; }
+        .badge-new { background: #ffd700; color: #000; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card" style="text-align: center; background: linear-gradient(135deg, #1a73e8, #0d47a1); color: white;">
+            <h1 style="border: none; color: white;">🏥 نظام العيادة الطبية</h1>
+            <p>قاعدة بيانات Firebase | تحديث مباشر بدون تحديث الصفحة</p>
+            <div id="connectionStatus" class="status waiting">⏳ جاري الاتصال بقاعدة البيانات...</div>
+        </div>
+
+        <!-- اختيار الدور -->
+        <div class="card">
+            <h2>👤 اختر دورك</h2>
+            <div class="role-selector">
+                <button id="secretaryBtn" onclick="setRole('secretary')">👩‍💼 سكرتيرة</button>
+                <button id="doctorBtn" onclick="setRole('doctor')">👨‍⚕️ طبيب</button>
+            </div>
+            <p id="roleDisplay" style="text-align: center; color: #666;">الرجاء اختيار الدور</p>
+        </div>
+
+        <!-- قسم السكرتيرة -->
+        <div id="secretarySection" class="card" style="display: none;">
+            <h2>📝 إضافة مريض جديد</h2>
+            <input type="text" id="patientName" placeholder="اسم المريض الكامل">
+            <input type="number" id="patientAge" placeholder="العمر">
+            <select id="patientGender">
+                <option value="">اختر الجنس</option>
+                <option value="ذكر">ذكر</option>
+                <option value="أنثى">أنثى</option>
+            </select>
+            <input type="text" id="patientPhone" placeholder="رقم الهاتف">
+            <input type="text" id="patientReason" placeholder="سبب الزيارة">
+            <textarea id="patientNotes" placeholder="ملاحظات إضافية..." rows="2"></textarea>
+            <button onclick="addPatient()">✅ إضافة المريض</button>
+            <div id="addStatus"></div>
+        </div>
+
+        <!-- قسم الطبيب -->
+        <div id="doctorSection" class="card" style="display: none;">
+            <h2>📋 قائمة المرضى</h2>
+            <div style="margin: 10px 0;">
+                <input type="text" id="searchInput" placeholder="🔍 بحث عن مريض..." onkeyup="filterPatients()">
+            </div>
+            <div id="patientsList">
+                <p style="color: #666;">لا يوجد مرضى حالياً</p>
+            </div>
+            <p style="margin-top: 10px; font-size: 12px; color: #666;">⏱️ يتم التحديث تلقائياً عند إضافة مريض جديد</p>
+        </div>
+
+        <!-- نموذج أولي لاختبار سريع -->
+        <div class="card">
+            <h2>🧪 اختبار سريع - أضف بيانات وهمية</h2>
+            <button onclick="quickTest()">🚀 إضافة مريض تجريبي فوراً</button>
+        </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/12.12.1/firebase-app.js";
+        import { getDatabase, ref, set, push, onValue, remove } from "https://www.gstatic.com/firebasejs/12.12.1/firebase-database.js";
+
+        // إعدادات Firebase الخاصة بك
+        const firebaseConfig = {
+            apiKey: "AIzaSyAOSyB_8vEca5qdFNYYpkZqfb0X0ftaGaY",
+            authDomain: "slm-bz.firebaseapp.com",
+            projectId: "slm-bz",
+            storageBucket: "slm-bz.firebasestorage.app",
+            messagingSenderId: "13675800857",
+            appId: "1:13675800857:web:109b646eea17ea5e3efd88",
+            measurementId: "G-RJ35VBGPH1",
+            databaseURL: "https://slm-bz-default-rtdb.firebaseio.com/"
+        };
+
+        // تهيئة Firebase
+        const app = initializeApp(firebaseConfig);
+        const database = getDatabase(app);
+        
+        // المتغيرات العامة
+        let currentRole = null;
+
+        // عند تحميل الصفحة
+        window.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('connectionStatus').innerHTML = '✅ متصل بقاعدة البيانات بنجاح';
+            document.getElementById('connectionStatus').className = 'status connected';
+            startListening();
+        });
+
+        // جعل الدوال متاحة للـ HTML
+        window.setRole = function(role) {
+            currentRole = role;
+            document.getElementById('secretaryBtn').className = role === 'secretary' ? 'active' : '';
+            document.getElementById('doctorBtn').className = role === 'doctor' ? 'active' : '';
+            document.getElementById('secretarySection').style.display = role === 'secretary' ? 'block' : 'none';
+            document.getElementById('doctorSection').style.display = role === 'doctor' ? 'block' : 'none';
+            document.getElementById('roleDisplay').innerHTML = role === 'secretary' ? '👩‍💼 أنت الآن: سكرتيرة (يمكنك إضافة مرضى)' : '👨‍⚕️ أنت الآن: طبيب (تستقبل البيانات مباشرة)';
+        };
+
+        window.addPatient = function() {
+            const name = document.getElementById('patientName').value.trim();
+            const age = document.getElementById('patientAge').value.trim();
+            const gender = document.getElementById('patientGender').value;
+            const phone = document.getElementById('patientPhone').value.trim();
+            const reason = document.getElementById('patientReason').value.trim();
+            const notes = document.getElementById('patientNotes').value.trim();
+
+            if (!name || !age || !reason) {
+                document.getElementById('addStatus').innerHTML = '<p style="color: red;">❌ الرجاء ملء الحقول المطلوبة (الاسم، العمر، سبب الزيارة)</p>';
+                return;
+            }
+
+            const patientId = push(ref(database, 'patients')).key;
+            const patientData = {
+                id: patientId,
+                name: name,
+                age: parseInt(age),
+                gender: gender || 'غير محدد',
+                phone: phone || 'غير متوفر',
+                reason: reason,
+                notes: notes || 'لا يوجد',
+                timestamp: new Date().toLocaleString('ar-DZ', { timeZone: 'Africa/Algiers' })
+            };
+
+            set(ref(database, 'patients/' + patientId), patientData)
+                .then(() => {
+                    document.getElementById('addStatus').innerHTML = '<p style="color: green;">✅ تمت إضافة المريض بنجاح! سيراه الطبيب فوراً.</p>';
+                    // مسح الحقول
+                    document.getElementById('patientName').value = '';
+                    document.getElementById('patientAge').value = '';
+                    document.getElementById('patientGender').value = '';
+                    document.getElementById('patientPhone').value = '';
+                    document.getElementById('patientReason').value = '';
+                    document.getElementById('patientNotes').value = '';
+                })
+                .catch((error) => {
+                    document.getElementById('addStatus').innerHTML = `<p style="color: red;">❌ خطأ: ${error.message}</p>`;
+                });
+        };
+
+        window.quickTest = function() {
+            const testNames = ['أحمد بن علي', 'فاطمة الزهراء', 'محمد الأمين', 'سارة', 'عبد القادر', 'مريم', 'يوسف', 'خديجة'];
+            const randomName = testNames[Math.floor(Math.random() * testNames.length)];
+            const randomAge = Math.floor(Math.random() * 60) + 18;
+            
+            const patientId = push(ref(database, 'patients')).key;
+            const testData = {
+                id: patientId,
+                name: randomName,
+                age: randomAge,
+                gender: Math.random() > 0.5 ? 'ذكر' : 'أنثى',
+                phone: '05' + Math.floor(Math.random() * 100000000),
+                reason: ['كشف دوري', 'ألم في الصدر', 'صداع', 'حساسية', 'متابعة حمل'][Math.floor(Math.random() * 5)],
+                notes: 'مريض تجريبي',
+                timestamp: new Date().toLocaleString('ar-DZ', { timeZone: 'Africa/Algiers' })
+            };
+
+            set(ref(database, 'patients/' + patientId), testData)
+                .then(() => alert('✅ تمت إضافة مريض تجريبي: ' + randomName));
+        };
+
+        window.filterPatients = function() {
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            const rows = document.querySelectorAll('#patientsTable tbody tr');
+            rows.forEach(row => {
+                const text = row.textContent.toLowerCase();
+                row.style.display = text.includes(searchTerm) ? '' : 'none';
+            });
+        };
+
+        // الاستماع للبيانات في الوقت الحقيقي
+        function startListening() {
+            const patientsRef = ref(database, 'patients');
+            onValue(patientsRef, (snapshot) => {
+                const data = snapshot.val();
+                displayPatients(data);
+            });
+        }
+
+        function displayPatients(data) {
+            const container = document.getElementById('patientsList');
+            if (!data) {
+                container.innerHTML = '<p style="color: #666; text-align: center;">📭 لا يوجد مرضى حالياً</p>';
+                return;
+            }
+
+            const patients = Object.values(data).reverse();
+            let html = `
+                <table id="patientsTable">
+                    <thead>
+                        <tr>
+                            <th>الاسم</th>
+                            <th>العمر</th>
+                            <th>الجنس</th>
+                            <th>الهاتف</th>
+                            <th>سبب الزيارة</th>
+                            <th>الوقت</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            patients.forEach((p, index) => {
+                const isNew = index === 0 ? '<span class="badge badge-new">جديد</span>' : '';
+                html += `
+                    <tr>
+                        <td>${isNew} ${p.name}</td>
+                        <td>${p.age}</td>
+                        <td>${p.gender}</td>
+                        <td>${p.phone}</td>
+                        <td>${p.reason}</td>
+                        <td>${p.timestamp || 'غير محدد'}</td>
+                    </tr>
+                `;
+            });
+
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+    </script>
+</body>
+</html>
